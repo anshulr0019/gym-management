@@ -1,0 +1,13 @@
+export type Author = { handle: string; name: string; avatar: string | null };
+export type Reaction = { emoji: "🔥" | "💪" | "👏"; count: number; mine: boolean };
+export type Photo = { key: string; width: number; height: number; alt: string; date: string | null; role: "before" | "after" | "normal" };
+type Base = { id: string; created_at: string; author: Author; reactions: Reaction[]; reactions_enabled: boolean };
+export type PostItem = Base & { kind: "physique" | "progress"; caption: string; visibility: "members" | "public"; status: "active" | "hidden"; photos: Photo[]; mine: boolean };
+export type LiftItem = Base & { kind: "lift"; lift_name: string; weight: number; reps: number; status: string; note: string; is_pr: boolean; alt: string; video: string; poster: string };
+export type FeedItem = PostItem | LiftItem;
+export type QuoteStyle = { background: string; font: string; attribution: string };
+export type Story = { id: string; kind: "photo" | "video" | "quote"; media_key: string | null; poster_key: string | null;
+  quote: string | null; style: QuoteStyle | null; author: Author; alt: string; mine: boolean; seen: boolean; pinned: boolean; expires_at: string; created_at: string };
+export type MemberProfile = Author & { id: string; bio: string; goal: string; since: string; role: string; mine: boolean; bodyweight: number | null;
+  prs: { name: string; weight: number; rank: number }[]; posts: PostItem[];
+  sets: { id: string; name: string; weight: number; reps: number; status: string; reason: string | null }[] };

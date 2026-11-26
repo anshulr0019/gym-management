@@ -1,0 +1,102 @@
+name: Encrypted database backup
+
+on:
+  schedule:
+    - cron: '37 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kd-database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+      BACKUP_R2_ACCOUNT_ID: ${{ vars.BACKUP_R2_ACCOUNT_ID }}
+      BACKUP_R2_BUCKET: ${{ vars.BACKUP_R2_BUCKET }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - name: Install age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y age
+      - name: Dump, encrypt and verify the upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          for key in BACKUP_DATABASE_URL BACKUP_AGE_RECIPIENT BACKUP_R2_ACCOUNT_ID BACKUP_R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [[ -z "${!key:-}" ]]; then echo "::error::Configure $key"; exit 1; fi
+          done
+          tls_mode='[?&]sslmode=verify-full(&|$)'
+          tls_root='[?&]sslrootcert=system(&|$)'
+          if [[ ! "$BACKUP_DATABASE_URL" =~ $tls_mode || ! "$BACKUP_DATABASE_URL" =~ $tls_root ]]; then
+            echo '::error::Set sslmode=verify-full and sslrootcert=system on the backup connection URI.'
+            exit 1
+          fi
+          if [[ ! "$BACKUP_R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ || ! "$BACKUP_R2_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,62}$ ]]; then
+            echo '::error::Invalid R2 destination.'
+            exit 1
+          fi
+          scratch="$(mktemp -d)"
+          cleanup() {
+            if [[ -n "${snapshot_pid:-}" ]]; then kill "$snapshot_pid" 2>/dev/null || true; fi
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          prefix="database/$stamp-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          endpoint="https://${BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          export PGDATABASE="$BACKUP_DATABASE_URL"
+          docker pull postgres:17
+          mkfifo "$scratch/queries" "$scratch/results"
+          docker run --rm -i --network host -e PGDATABASE postgres:17 psql -XqAt -v ON_ERROR_STOP=1 <"$scratch/queries" >"$scratch/results" &
+          snapshot_pid=$!
+          exec 3>"$scratch/queries" 4<"$scratch/results"
+          printf '%s\n' 'begin isolation level repeatable read read only; select pg_export_snapshot();' >&3
+          read -r snapshot <&4
+          if [[ ! "$snapshot" =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]]; then
+            echo '::error::Could not export a PostgreSQL snapshot.'
+            exit 1
+          fi
+          {
+            printf '%s\n' "backup_version=1" "created_at=$stamp" "git_sha=$GITHUB_SHA"
+            docker run --rm --network host -e PGDATABASE postgres:17 psql -XqAt -v ON_ERROR_STOP=1 -c \
+              "begin isolation level repeatable read read only; set transaction snapshot '$snapshot'; select version::text from supabase_migrations.schema_migrations order by version; commit;"
+          } | age -r "$BACKUP_AGE_RECIPIENT" -o "$scratch/manifest.age"
+          docker run --rm --network host -e PGDATABASE postgres:17 pg_dump \
+            --snapshot="$snapshot" --format=custom --no-owner --no-acl --schema=public --schema=private --schema=ops --schema=supabase_migrations \
+            | age -r "$BACKUP_AGE_RECIPIENT" -o "$scratch/business.pgcustom.age"
+          docker run --rm --network host -e PGDATABASE postgres:17 pg_dump \
+            --snapshot="$snapshot" --format=custom --data-only --no-owner --no-acl --table=auth.users --table=auth.identities \
+            | age -r "$BACKUP_AGE_RECIPIENT" -o "$scratch/identities.pgcustom.age"
+          printf '%s\n' 'rollback;' '\q' >&3
+          exec 3>&- 4<&-
+          wait "$snapshot_pid"
+          snapshot_pid=
+          for name in business.pgcustom.age identities.pgcustom.age manifest.age; do
+            file="$scratch/$name"
+            bytes="$(wc -c < "$file" | tr -d ' ')"
+            checksum="$(sha256sum "$file" | cut -d ' ' -f 1)"
+            test "$bytes" -gt 100
+            aws s3api put-object --endpoint-url "$endpoint" --bucket "$BACKUP_R2_BUCKET" \
+              --key "$prefix/$name" --body "$file" --content-type application/octet-stream --metadata "sha256=$checksum" >/dev/null
+            actual="$(aws s3api head-object --endpoint-url "$endpoint" --bucket "$BACKUP_R2_BUCKET" \
+              --key "$prefix/$name" --query '[ContentLength,Metadata.sha256]' --output text)"
+            test "$actual" = "$(printf '%s\t%s' "$bytes" "$checksum")"
+            aws s3api get-object --endpoint-url "$endpoint" --bucket "$BACKUP_R2_BUCKET" \
+              --key "$prefix/$name" "$scratch/verify.age" >/dev/null
+            test "$(sha256sum "$scratch/verify.age" | cut -d ' ' -f 1)" = "$checksum"
+            rm -f "$scratch/verify.age"
+          done
+          printf 'Verified encrypted backup %s\n' "$stamp"
