@@ -5,5 +5,7 @@
   "compatibility_date": "2026-11-25",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS", "html_handling": "none" },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Public origin of the deployed site; overrides the bundled .env.local fallback (127.0.0.1).
+  "vars": { "SITE_URL": "https://kd-fitness.drip-and-dusk.workers.dev" }
 }
