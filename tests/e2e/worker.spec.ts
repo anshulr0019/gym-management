@@ -13,7 +13,7 @@ test("production PWA serves an offline fallback and excludes private navigations
   expect(protectedPage.headers().location).toContain("/sign-in");
   const cached = await page.evaluate(async () => {
     await fetch("/data/exercises.json");
-    const cache = await caches.open("kd-public-v2");
+    const cache = await caches.open("kd-public-v3");
     return (await cache.keys()).map((request) => new URL(request.url).pathname);
   });
   expect(cached).toContain("/offline.html");

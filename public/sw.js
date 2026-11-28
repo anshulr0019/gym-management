@@ -1,7 +1,8 @@
-const cacheName = "kd-public-v2";
+const cacheName = "kd-public-v3";
 const offline = "/offline.html";
 const staticAsset = /^\/(?:_next\/static\/|icons\/)/;
-const trainingAsset = /^\/(?:data\/(?:exercises|foods)\.json|exercise-media\/[\w-]+\.(?:webp|jpg|png))$/;
+// Exercise position photos are cached only once viewed, so the 21 MB set is never bulk-downloaded.
+const trainingAsset = /^\/(?:data\/(?:exercises|foods)\.json|exercise-media\/[\w-]+\.(?:webp|jpg|png)|exercises\/[\w.-]+\.webp)$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.add(offline)));

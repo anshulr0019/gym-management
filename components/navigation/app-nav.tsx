@@ -51,7 +51,8 @@ export function MemberSubnav() {
     <nav className="member-subnav" aria-label="Member sections">
       <div className="ops-chips">
         {subnavLinks.map(({ label, href }) => (
-          <Link key={href} href={href} className="ops-chip" aria-current={pathname === href ? "page" : undefined}>
+          <Link key={href} href={href} className="ops-chip" aria-current={pathname === href ? "page" : undefined}
+            data-in-tabbar={tabs.some((tab) => tab.href === href) || undefined}>
             {label}
           </Link>
         ))}

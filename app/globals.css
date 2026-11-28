@@ -932,3 +932,19 @@ body:has(.desk-main) .ops-header { display: none; }
   .food-picker-controls.with-meal { grid-template-columns: minmax(0, 1fr); }
   .training-bars-dense button:not(:nth-child(4n+1)):not(:last-child) .training-bar-date { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 }
+
+/* Phone-first polish: one navigation, no squeezed buttons, readable tab labels, comfortable taps. */
+h3 { text-transform: uppercase; letter-spacing: .005em; }
+.brand, .nav-row > a:first-child { min-height: 44px; }
+.app-nav a { font-size: clamp(.75rem, 3.1vw, .84rem); font-weight: 700; }
+.ops-tabbar > * { font-size: .74rem; }
+@media (max-width: 639px) {
+  .member-subnav [data-in-tabbar] { display: none; }
+  .setup-card { flex-direction: column; align-items: stretch; gap: .95rem; }
+  .setup-card > .button { width: 100%; }
+  .training-header-row > .form-actions { width: 100%; }
+  .form-actions .button, .setup-card .button { white-space: nowrap; }
+}
+/* Position photos (free-exercise-db, 3:2) fill the frame; line drawings keep their white contain frame. */
+.catalog-photo:has(img[src^="/exercises/"]), .movement-photo:has(img[src^="/exercises/"]) { background: var(--surface-2); }
+.catalog-photo img[src^="/exercises/"], .movement-photo img[src^="/exercises/"] { object-fit: cover; }

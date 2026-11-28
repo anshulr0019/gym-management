@@ -16,3 +16,6 @@ test-results/
 /supabase/.branches/
 /supabase/.temp/
 /supabase/functions/.env*
+
+# OAuth client downloads from Google Cloud (contain the client secret)
+client_secret_*.json
